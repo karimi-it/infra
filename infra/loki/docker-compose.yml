@@ -1,0 +1,28 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  loki:
+    <<: *common
+    image: ${LOKI_IMAGE}
+    command: -config.file=/etc/loki/loki.yml
+    mem_limit: 1g
+    ports: ["${BIND_IP:-127.0.0.1}:3100:3100"]
+    volumes:
+      - ./loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+
+volumes:
+  loki-data:
+    name: infra_loki_data
+
+networks:
+  infra:
+    name: infra

@@ -1,0 +1,205 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  es-certs:
+    <<: *common
+    image: ${ES_IMAGE}
+    restart: "no"
+    user: "0"
+    volumes:
+      - es-certs:/usr/share/elasticsearch/config/certs
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        cd config/certs
+        if [ ! -f ca/ca.crt ]; then
+          /usr/share/elasticsearch/bin/elasticsearch-certutil ca --silent --pem -out $$PWD/ca.zip
+          unzip -o ca.zip
+        fi
+        if [ ! -f es01/es01.crt ]; then
+          printf 'instances:\n' > instances.yml
+          for n in es01 es02 es03; do
+            printf '  - name: %s\n    dns: [%s, localhost]\n    ip: [127.0.0.1]\n' $$n $$n >> instances.yml
+          done
+          /usr/share/elasticsearch/bin/elasticsearch-certutil cert --silent --pem -out $$PWD/certs.zip --in $$PWD/instances.yml --ca-cert $$PWD/ca/ca.crt --ca-key $$PWD/ca/ca.key
+          unzip -o certs.zip
+        fi
+        chown -R 1000:0 .
+
+  es01:
+    <<: *common
+    image: ${ES_IMAGE}
+    depends_on:
+      es-certs: { condition: service_completed_successfully }
+    environment:
+      node.name: es01
+      cluster.name: infra-es
+      discovery.seed_hosts: es02,es03
+      cluster.initial_master_nodes: es01,es02,es03
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ES_JAVA_OPTS: "-Xms${ES_JAVA_HEAP} -Xmx${ES_JAVA_HEAP}"
+      bootstrap.memory_lock: "true"
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.key: certs/es01/es01.key
+      xpack.security.http.ssl.certificate: certs/es01/es01.crt
+      xpack.security.http.ssl.certificate_authorities: certs/ca/ca.crt
+      xpack.security.transport.ssl.enabled: "true"
+      xpack.security.transport.ssl.verification_mode: certificate
+      xpack.security.transport.ssl.key: certs/es01/es01.key
+      xpack.security.transport.ssl.certificate: certs/es01/es01.crt
+      xpack.security.transport.ssl.certificate_authorities: certs/ca/ca.crt
+    mem_limit: ${ES_MEM_LIMIT}
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65535, hard: 65535 }
+    volumes:
+      - es-certs:/usr/share/elasticsearch/config/certs
+      - es01-data:/usr/share/elasticsearch/data
+    ports: ["${BIND_IP:-127.0.0.1}:9200:9200"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s --cacert config/certs/ca/ca.crt https://localhost:9200 | grep -q 'missing authentication credentials'"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  es02:
+    <<: *common
+    image: ${ES_IMAGE}
+    depends_on:
+      es-certs: { condition: service_completed_successfully }
+    environment:
+      node.name: es02
+      cluster.name: infra-es
+      discovery.seed_hosts: es01,es03
+      cluster.initial_master_nodes: es01,es02,es03
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ES_JAVA_OPTS: "-Xms${ES_JAVA_HEAP} -Xmx${ES_JAVA_HEAP}"
+      bootstrap.memory_lock: "true"
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.key: certs/es02/es02.key
+      xpack.security.http.ssl.certificate: certs/es02/es02.crt
+      xpack.security.http.ssl.certificate_authorities: certs/ca/ca.crt
+      xpack.security.transport.ssl.enabled: "true"
+      xpack.security.transport.ssl.verification_mode: certificate
+      xpack.security.transport.ssl.key: certs/es02/es02.key
+      xpack.security.transport.ssl.certificate: certs/es02/es02.crt
+      xpack.security.transport.ssl.certificate_authorities: certs/ca/ca.crt
+    mem_limit: ${ES_MEM_LIMIT}
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65535, hard: 65535 }
+    volumes:
+      - es-certs:/usr/share/elasticsearch/config/certs
+      - es02-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s --cacert config/certs/ca/ca.crt https://localhost:9200 | grep -q 'missing authentication credentials'"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  es03:
+    <<: *common
+    image: ${ES_IMAGE}
+    depends_on:
+      es-certs: { condition: service_completed_successfully }
+    environment:
+      node.name: es03
+      cluster.name: infra-es
+      discovery.seed_hosts: es01,es02
+      cluster.initial_master_nodes: es01,es02,es03
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ES_JAVA_OPTS: "-Xms${ES_JAVA_HEAP} -Xmx${ES_JAVA_HEAP}"
+      bootstrap.memory_lock: "true"
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.key: certs/es03/es03.key
+      xpack.security.http.ssl.certificate: certs/es03/es03.crt
+      xpack.security.http.ssl.certificate_authorities: certs/ca/ca.crt
+      xpack.security.transport.ssl.enabled: "true"
+      xpack.security.transport.ssl.verification_mode: certificate
+      xpack.security.transport.ssl.key: certs/es03/es03.key
+      xpack.security.transport.ssl.certificate: certs/es03/es03.crt
+      xpack.security.transport.ssl.certificate_authorities: certs/ca/ca.crt
+    mem_limit: ${ES_MEM_LIMIT}
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65535, hard: 65535 }
+    volumes:
+      - es-certs:/usr/share/elasticsearch/config/certs
+      - es03-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s --cacert config/certs/ca/ca.crt https://localhost:9200 | grep -q 'missing authentication credentials'"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+
+  es-setup:
+    <<: *common
+    image: ${ES_IMAGE}
+    restart: "no"
+    depends_on:
+      es01: { condition: service_healthy }
+      es02: { condition: service_healthy }
+      es03: { condition: service_healthy }
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      KIBANA_PASSWORD: ${KIBANA_PASSWORD}
+    volumes:
+      - es-certs:/usr/share/elasticsearch/config/certs
+    command:
+      - bash
+      - -c
+      - |
+        for i in $$(seq 1 30); do
+          curl -s -X POST --cacert config/certs/ca/ca.crt -u "elastic:$$ELASTIC_PASSWORD" -H "Content-Type: application/json" https://es01:9200/_security/user/kibana_system/_password -d "{\"password\":\"$$KIBANA_PASSWORD\"}" | grep -q '^{}' && exit 0
+          sleep 5
+        done
+        exit 1
+
+  kibana:
+    <<: *common
+    image: ${KIBANA_IMAGE}
+    depends_on:
+      es-setup: { condition: service_completed_successfully }
+    environment:
+      ELASTICSEARCH_HOSTS: '["https://es01:9200","https://es02:9200","https://es03:9200"]'
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_PASSWORD}
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: config/certs/ca/ca.crt
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      SERVER_PUBLICBASEURL: https://kibana.infra.local
+    mem_limit: 1g
+    ports: ["${BIND_IP:-127.0.0.1}:5601:5601"]
+    volumes:
+      - es-certs:/usr/share/kibana/config/certs:ro
+      - kibana-data:/usr/share/kibana/data
+
+volumes:
+  es-certs:
+    name: infra_es_certs
+  es01-data:
+    name: infra_es01_data
+  es02-data:
+    name: infra_es02_data
+  es03-data:
+    name: infra_es03_data
+  kibana-data:
+    name: infra_kibana_data
+
+networks:
+  infra:
+    name: infra

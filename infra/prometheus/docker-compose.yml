@@ -1,0 +1,36 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  prometheus:
+    <<: *common
+    image: ${PROMETHEUS_IMAGE}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION}
+      - --web.enable-remote-write-receiver
+    mem_limit: 1g
+    ports: ["${BIND_IP:-127.0.0.1}:9090:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 10s
+
+volumes:
+  prometheus-data:
+    name: infra_prometheus_data
+
+networks:
+  infra:
+    name: infra

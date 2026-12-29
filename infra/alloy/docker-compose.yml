@@ -1,0 +1,32 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  alloy:
+    <<: *common
+    image: ${ALLOY_IMAGE}
+    command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    mem_limit: 512m
+    ports:
+      - "${BIND_IP:-127.0.0.1}:4317:4317"
+      - "${BIND_IP:-127.0.0.1}:4318:4318"
+      - "${BIND_IP:-127.0.0.1}:12345:12345"
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+
+volumes:
+  alloy-data:
+    name: infra_alloy_data
+
+networks:
+  infra:
+    name: infra

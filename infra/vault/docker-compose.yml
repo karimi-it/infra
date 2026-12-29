@@ -1,0 +1,86 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  vault-1:
+    <<: *common
+    image: ${VAULT_IMAGE}
+    hostname: vault-1
+    command: server
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_API_ADDR: http://vault-1:8200
+      VAULT_CLUSTER_ADDR: http://vault-1:8201
+      VAULT_RAFT_NODE_ID: vault-1
+      SKIP_CHOWN: "true"
+      SKIP_SETCAP: "true"
+    mem_limit: 512m
+    volumes:
+      - ./vault.hcl:/vault/config/vault.hcl:ro
+      - vault1-data:/vault/file
+    ports: ["${BIND_IP:-127.0.0.1}:8200:8200"]
+
+  vault-2:
+    <<: *common
+    image: ${VAULT_IMAGE}
+    hostname: vault-2
+    command: server
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_API_ADDR: http://vault-2:8200
+      VAULT_CLUSTER_ADDR: http://vault-2:8201
+      VAULT_RAFT_NODE_ID: vault-2
+      SKIP_CHOWN: "true"
+      SKIP_SETCAP: "true"
+    mem_limit: 512m
+    volumes:
+      - ./vault.hcl:/vault/config/vault.hcl:ro
+      - vault2-data:/vault/file
+
+  vault-3:
+    <<: *common
+    image: ${VAULT_IMAGE}
+    hostname: vault-3
+    command: server
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_API_ADDR: http://vault-3:8200
+      VAULT_CLUSTER_ADDR: http://vault-3:8201
+      VAULT_RAFT_NODE_ID: vault-3
+      SKIP_CHOWN: "true"
+      SKIP_SETCAP: "true"
+    mem_limit: 512m
+    volumes:
+      - ./vault.hcl:/vault/config/vault.hcl:ro
+      - vault3-data:/vault/file
+
+  vault-init:
+    <<: *common
+    image: ${VAULT_IMAGE}
+    restart: "no"
+    depends_on: [vault-1, vault-2, vault-3]
+    entrypoint: ["sh", "/vault-init.sh"]
+    environment:
+      AUTO_UNSEAL: ${VAULT_AUTO_UNSEAL:-true}
+    volumes:
+      - ./vault-init.sh:/vault-init.sh:ro
+      - ./keys:/keys
+
+volumes:
+  vault1-data:
+    name: infra_vault1_data
+  vault2-data:
+    name: infra_vault2_data
+  vault3-data:
+    name: infra_vault3_data
+
+networks:
+  infra:
+    name: infra

@@ -1,0 +1,4 @@
+# .env files hold passwords
+**/.env
+*.bak
+vault/*keys*

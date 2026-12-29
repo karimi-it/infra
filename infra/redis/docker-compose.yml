@@ -1,0 +1,104 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-redis: &redis
+  image: ${REDIS_IMAGE}
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+  mem_limit: 512m
+  command:
+    - sh
+    - -c
+    - >
+      exec redis-server --port $$PORT --requirepass "$$REDIS_PASSWORD" --masterauth "$$REDIS_PASSWORD"
+      --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000
+      --cluster-announce-hostname $$NODE --cluster-preferred-endpoint-type hostname
+      --appendonly yes --appendfsync everysec --dir /data
+      --maxmemory $$MAXMEMORY --maxmemory-policy volatile-lru
+  healthcheck:
+    test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli -p $$PORT ping | grep -q PONG"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+services:
+
+  redis-1:
+    <<: *redis
+    networks: [infra]
+    environment:
+      NODE: redis-1
+      PORT: "7001"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      MAXMEMORY: ${REDIS_MAXMEMORY}
+    ports: ["${BIND_IP:-127.0.0.1}:7001:7001"]
+    volumes: ["redis1-data:/data"]
+
+  redis-2:
+    <<: *redis
+    networks: [infra]
+    environment:
+      NODE: redis-2
+      PORT: "7002"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      MAXMEMORY: ${REDIS_MAXMEMORY}
+    ports: ["${BIND_IP:-127.0.0.1}:7002:7002"]
+    volumes: ["redis2-data:/data"]
+
+  redis-3:
+    <<: *redis
+    networks: [infra]
+    environment:
+      NODE: redis-3
+      PORT: "7003"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      MAXMEMORY: ${REDIS_MAXMEMORY}
+    ports: ["${BIND_IP:-127.0.0.1}:7003:7003"]
+    volumes: ["redis3-data:/data"]
+
+  redis-init:
+    <<: *common
+    image: ${REDIS_IMAGE}
+    restart: "no"
+    depends_on:
+      redis-1: { condition: service_healthy }
+      redis-2: { condition: service_healthy }
+      redis-3: { condition: service_healthy }
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - |
+        if redis-cli -h redis-1 -p 7001 cluster info | grep -q 'cluster_known_nodes:1[^0-9]'; then
+          redis-cli --cluster create redis-1:7001 redis-2:7002 redis-3:7003 --cluster-replicas 0 --cluster-yes
+        else
+          echo "cluster already exists"
+        fi
+
+  redis-exporter:
+    <<: *common
+    image: ${REDIS_EXPORTER_IMAGE}
+    environment:
+      REDIS_ADDR: redis://redis-1:7001
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+volumes:
+  redis1-data:
+    name: infra_redis1_data
+  redis2-data:
+    name: infra_redis2_data
+  redis3-data:
+    name: infra_redis3_data
+
+networks:
+  infra:
+    name: infra

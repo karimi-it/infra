@@ -1,0 +1,45 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  nginx-certs:
+    <<: *common
+    image: ${OPENSSL_IMAGE}
+    network_mode: none
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        [ -f /certs/infra.crt ] && exit 0
+        openssl req -x509 -newkey rsa:2048 -nodes -days 825 -keyout /certs/infra.key -out /certs/infra.crt -subj "/CN=infra.local" -addext "subjectAltName=DNS:infra.local,DNS:*.infra.local"
+    volumes: ["nginx-certs:/certs"]
+
+  nginx:
+    <<: *common
+    image: ${NGINX_IMAGE}
+    depends_on:
+      nginx-certs: { condition: service_completed_successfully }
+    mem_limit: 256m
+    networks:
+      infra:
+        aliases: [auth.infra.local, vault.infra.local, s3.infra.local]
+    ports:
+      - "${NGINX_BIND_IP:-127.0.0.1}:80:80"
+      - "${NGINX_BIND_IP:-127.0.0.1}:443:443"
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d:ro
+      - nginx-certs:/etc/nginx/certs:ro
+
+volumes:
+  nginx-certs:
+    name: infra_nginx_certs
+
+networks:
+  infra:
+    name: infra

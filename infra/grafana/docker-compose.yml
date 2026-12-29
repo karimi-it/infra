@@ -1,0 +1,32 @@
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+
+  grafana:
+    <<: *common
+    image: ${GRAFANA_IMAGE}
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: https://grafana.infra.local
+    mem_limit: 512m
+    ports: ["${BIND_IP:-127.0.0.1}:3000:3000"]
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./provisioning:/etc/grafana/provisioning:ro
+
+volumes:
+  grafana-data:
+    name: infra_grafana_data
+
+networks:
+  infra:
+    name: infra

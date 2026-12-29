@@ -1,0 +1,26 @@
+name: infra
+
+# Start everything: docker compose up -d
+include:
+  - path: sqlserver/docker-compose.yml
+    env_file: sqlserver/.env
+  - path: redis/docker-compose.yml
+    env_file: redis/.env
+  - path: elastic/docker-compose.yml
+    env_file: elastic/.env
+  - path: minio/docker-compose.yml
+    env_file: minio/.env
+  - path: vault/docker-compose.yml
+    env_file: vault/.env
+  - path: keycloak/docker-compose.yml
+    env_file: keycloak/.env
+  - path: loki/docker-compose.yml
+    env_file: loki/.env
+  - path: prometheus/docker-compose.yml
+    env_file: prometheus/.env
+  - path: grafana/docker-compose.yml
+    env_file: grafana/.env
+  - path: alloy/docker-compose.yml
+    env_file: alloy/.env
+  - path: nginx/docker-compose.yml
+    env_file: nginx/.env
