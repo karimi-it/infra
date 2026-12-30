@@ -10,6 +10,8 @@ x-common: &common
 x-redis: &redis
   image: ${REDIS_IMAGE}
   restart: unless-stopped
+  depends_on:
+    redis-certs: { condition: service_completed_successfully }
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
@@ -20,6 +22,8 @@ x-redis: &redis
     - >
       exec redis-server --port $$PORT --requirepass "$$REDIS_PASSWORD" --masterauth "$$REDIS_PASSWORD"
       --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000
+      --tls-cluster yes --cluster-port 1$$PORT
+      --tls-cert-file /tls/node.crt --tls-key-file /tls/node.key --tls-ca-cert-file /tls/node.crt
       --cluster-announce-hostname $$NODE --cluster-preferred-endpoint-type hostname
       --appendonly yes --appendfsync everysec --dir /data
       --maxmemory $$MAXMEMORY --maxmemory-policy volatile-lru
@@ -31,6 +35,22 @@ x-redis: &redis
 
 services:
 
+  # Private certificate for the cluster bus. No private keys in the repository.
+  redis-certs:
+    image: ${REDIS_OPENSSL_IMAGE}
+    network_mode: none
+    restart: "no"
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        if [ -s /tls/node.key ] && [ -s /tls/node.crt ]; then exit 0; fi
+        openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=redis-cluster" \
+          -addext "subjectAltName=DNS:redis-1,DNS:redis-2,DNS:redis-3" \
+          -keyout /tls/node.key -out /tls/node.crt
+        chmod 600 /tls/node.key
+        chown 999:999 /tls/node.key
+    volumes: ["redis-tls:/tls"]
+
   redis-1:
     <<: *redis
     networks: [infra]
@@ -40,7 +60,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       MAXMEMORY: ${REDIS_MAXMEMORY}
     ports: ["${BIND_IP:-127.0.0.1}:7001:7001"]
-    volumes: ["redis1-data:/data"]
+    volumes: ["redis1-data:/data", "redis-tls:/tls:ro"]
 
   redis-2:
     <<: *redis
@@ -51,7 +71,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       MAXMEMORY: ${REDIS_MAXMEMORY}
     ports: ["${BIND_IP:-127.0.0.1}:7002:7002"]
-    volumes: ["redis2-data:/data"]
+    volumes: ["redis2-data:/data", "redis-tls:/tls:ro"]
 
   redis-3:
     <<: *redis
@@ -62,7 +82,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       MAXMEMORY: ${REDIS_MAXMEMORY}
     ports: ["${BIND_IP:-127.0.0.1}:7003:7003"]
-    volumes: ["redis3-data:/data"]
+    volumes: ["redis3-data:/data", "redis-tls:/tls:ro"]
 
   redis-init:
     <<: *common
@@ -78,11 +98,17 @@ services:
       - sh
       - -c
       - |
+        set -eu
+        node_ip() { getent ahostsv4 "$$1" | awk 'NR==1 {print $$1}'; }
         if redis-cli -h redis-1 -p 7001 cluster info | grep -q 'cluster_known_nodes:1[^0-9]'; then
-          redis-cli --cluster create redis-1:7001 redis-2:7002 redis-3:7003 --cluster-replicas 0 --cluster-yes
-        else
-          echo "cluster already exists"
+          redis-cli --cluster create "$$(node_ip redis-1):7001" "$$(node_ip redis-2):7002" "$$(node_ip redis-3):7003" --cluster-replicas 0 --cluster-yes
         fi
+        for i in $$(seq 1 60); do
+          redis-cli -h redis-1 -p 7001 cluster info | grep -q '^cluster_state:ok' && exit 0
+          sleep 1
+        done
+        echo "Redis cluster is not ready" >&2
+        exit 1
 
   redis-exporter:
     <<: *common
@@ -91,7 +117,26 @@ services:
       REDIS_ADDR: redis://redis-1:7001
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
+  redisinsight:
+    <<: *common
+    image: ${REDISINSIGHT_IMAGE}
+    depends_on:
+      redis-init: { condition: service_completed_successfully }
+    environment:
+      RI_REDIS_HOST: redis-1
+      RI_REDIS_PORT: "7001"
+      RI_REDIS_ALIAS: Infra Cluster
+      RI_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      RI_ENCRYPTION_KEY: ${RI_ENCRYPTION_KEY:?Set RI_ENCRYPTION_KEY in redis/.env}
+    ports: ["127.0.0.1:${REDISINSIGHT_PORT}:5540"]
+    volumes: ["redisinsight-data:/data"]
+    mem_limit: 512m
+
 volumes:
+  redis-tls:
+    name: infra_redis_tls
+  redisinsight-data:
+    name: infra_redisinsight_data
   redis1-data:
     name: infra_redis1_data
   redis2-data:

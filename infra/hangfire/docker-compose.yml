@@ -1,0 +1,53 @@
+name: infra
+
+# The same SQL instance and volume are used from this folder and the root.
+include:
+  - path: ../sqlserver/docker-compose.yml
+    env_file: ../sqlserver/.env
+
+x-common: &common
+  networks: [infra]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  hangfire-db-init:
+    <<: *common
+    image: ${HANGFIRE_INIT_IMAGE}
+    restart: "no"
+    depends_on:
+      sqlserver: { condition: service_healthy }
+    env_file: ../sqlserver/.env
+    environment:
+      HANGFIRE_DB_PASSWORD: ${HANGFIRE_DB_PASSWORD:?Set a database password}
+    entrypoint: ["bash", "/init.sh"]
+    volumes: ["./init.sh:/init.sh:ro"]
+
+  hangfire:
+    <<: *common
+    build:
+      context: ./app
+      args:
+        SDK_IMAGE: ${HANGFIRE_SDK_IMAGE}
+        RUNTIME_IMAGE: ${HANGFIRE_RUNTIME_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      hangfire-db-init: { condition: service_completed_successfully }
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      HANGFIRE_DB_PASSWORD: ${HANGFIRE_DB_PASSWORD}
+      HANGFIRE_DASHBOARD_USER: ${HANGFIRE_DASHBOARD_USER:?Set a dashboard user}
+      HANGFIRE_DASHBOARD_PASSWORD: ${HANGFIRE_DASHBOARD_PASSWORD:?Set a dashboard password}
+      HANGFIRE_WORKERS: ${HANGFIRE_WORKERS}
+      HANGFIRE_DEMO_ENABLED: ${HANGFIRE_DEMO_ENABLED}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER}
+    ports: ["127.0.0.1:${HANGFIRE_PORT}:8080"]
+    mem_limit: 512m
+
+networks:
+  infra:
+    name: infra

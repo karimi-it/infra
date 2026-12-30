@@ -15,9 +15,10 @@ docker compose up -d
 ## قدم‌های بعدی
 
 - آدرس: `http://localhost:3000` با کاربر و رمز فایل `.env`
-- منابع داده Prometheus و Loki خودکار اضافه شده‌اند.
+- منابع دادهٔ Prometheus، Loki و Tempo به‌صورت خودکار اضافه می‌شوند.
 - لاگ‌ها: منوی Explore، منبع Loki، کوئری `{service="keycloak-1"}`
 - متریک‌ها: منبع Prometheus، کوئری `up`
+- در **Explore** با انتخاب **Tempo** عبارت `{ resource.service.name = "infra-hangfire" }` را جست‌وجو کنید. [نمونهٔ کامل](../tempo/README.md)
 
 ## نگهداری و بکاپ
 

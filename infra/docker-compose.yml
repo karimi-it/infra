@@ -2,8 +2,9 @@ name: infra
 
 # Start everything: docker compose up -d
 include:
-  - path: sqlserver/docker-compose.yml
-    env_file: sqlserver/.env
+  # hangfire includes the existing sqlserver stack, even on a clean start.
+  - path: hangfire/docker-compose.yml
+    env_file: hangfire/.env
   - path: redis/docker-compose.yml
     env_file: redis/.env
   - path: kafka/docker-compose.yml
@@ -18,6 +19,8 @@ include:
     env_file: keycloak/.env
   - path: loki/docker-compose.yml
     env_file: loki/.env
+  - path: tempo/docker-compose.yml
+    env_file: tempo/.env
   - path: prometheus/docker-compose.yml
     env_file: prometheus/.env
   - path: grafana/docker-compose.yml

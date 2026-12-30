@@ -28,13 +28,29 @@ loki.write "default" {
   }
 }
 
-// 2) OpenTelemetry from your .NET apps: logs -> Loki, metrics -> Prometheus
+// 2) OpenTelemetry: logs -> Loki, metrics -> Prometheus, traces -> Tempo
 otelcol.receiver.otlp "apps" {
   grpc { endpoint = "0.0.0.0:4317" }
   http { endpoint = "0.0.0.0:4318" }
   output {
     logs    = [otelcol.exporter.otlphttp.loki.input]
     metrics = [otelcol.exporter.prometheus.default.input]
+    traces  = [otelcol.processor.batch.traces.input]
+  }
+}
+
+otelcol.processor.batch "traces" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = sys.env("TEMPO_ENDPOINT")
+    tls {
+      insecure = true
+    }
   }
 }
 
