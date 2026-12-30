@@ -6,6 +6,8 @@ include:
     env_file: sqlserver/.env
   - path: redis/docker-compose.yml
     env_file: redis/.env
+  - path: kafka/docker-compose.yml
+    env_file: kafka/.env
   - path: elastic/docker-compose.yml
     env_file: elastic/.env
   - path: minio/docker-compose.yml
